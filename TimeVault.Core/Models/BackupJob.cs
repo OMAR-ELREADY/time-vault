@@ -1,7 +1,7 @@
 namespace TimeVault.Core.Models;
 
 // Represents a scheduled backup job for a watched folder.
-public class BackupJob
+public class BackupJob : IComparable<BackupJob>
 {
     // Unique ID for this backup job (e.g., "job-789").
     public string? Id { get; set; }
@@ -23,4 +23,11 @@ public class BackupJob
 
     // Last error message if the job failed.
     public string? LastError { get; set; }
+
+    // Compare by NextRunAt (earliest first) for MinHeap priority queue.
+    public int CompareTo(BackupJob? other)
+    {
+        if (other == null) return 1;
+        return NextRunAt.CompareTo(other.NextRunAt);
+    }
 }
