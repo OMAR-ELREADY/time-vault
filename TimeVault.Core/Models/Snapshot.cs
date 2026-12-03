@@ -16,6 +16,6 @@ public class Snapshot
     public string? WatchedFolderId { get; set; }
 
     // List of file versions included in this snapshot (file path -> version ID).
-    // Simple string for now: "C:\\file.txt=ver-1;C:\\other.txt=ver-2"
+    // Format: "relativePath=hash;relativePath2=hash2"
     public string? FileVersions { get; set; }
 }

@@ -61,6 +61,7 @@ namespace TimeVault.App
         private FileVersion? _selectedVersion;
         private Snapshot? _selectedSnapshot;
         private readonly List<ChangeEvent> _pendingChanges = new();
+        private readonly List<Snapshot> _snapshots = new();
 
         public Form1()
         {
@@ -484,6 +485,8 @@ namespace TimeVault.App
                 if (snapshot != null)
                 {
                     snapshot.Name = input.Response;
+                    _snapshots.Add(snapshot);
+                    SaveConfig();
                     MessageBox.Show($"Snapshot '{input.Response}' created!", "Success",
                         MessageBoxButtons.OK, MessageBoxIcon.Information);
                     RefreshSnapshots();
@@ -629,7 +632,9 @@ namespace TimeVault.App
                 ? _lvVersions.SelectedItems[0].Tag as FileVersion
                 : null;
 
-            // Buttons would be added if we had them
+            _btnRestoreVersion.Enabled = _selectedVersion != null;
+            _btnCompareVersion.Enabled = _selectedVersion != null && _selectedSnapshot != null;
+            _btnOpenVersionFolder.Enabled = _selectedVersion != null;
         }
 
         private void BtnRestoreVersion_Click(object? sender, EventArgs e)
@@ -718,6 +723,17 @@ namespace TimeVault.App
             item.SubItems.Add(fileCount.ToString());
             item.Tag = currentSnapshot;
             _lvSnapshots.Items.Add(item);
+
+            // Add persisted snapshots for this folder
+            foreach (var snapshot in _snapshots.Where(s => s.WatchedFolderId == _selectedFolder.Id && s.Id != "current"))
+            {
+                var count = snapshot.FileVersions?.Split(';', StringSplitOptions.RemoveEmptyEntries).Length ?? 0;
+                var snapItem = new ListViewItem(snapshot.Name);
+                snapItem.SubItems.Add(snapshot.CreatedAt.ToString("yyyy-MM-dd HH:mm:ss"));
+                snapItem.SubItems.Add(count.ToString());
+                snapItem.Tag = snapshot;
+                _lvSnapshots.Items.Add(snapItem);
+            }
         }
 
         private void LvSnapshots_SelectedIndexChanged(object? sender, EventArgs e)
@@ -728,6 +744,7 @@ namespace TimeVault.App
 
             _btnRestoreSnapshot.Enabled = _selectedSnapshot != null;
             _btnCompareSnapshot.Enabled = _selectedSnapshot != null;
+            _btnCompareVersion.Enabled = _selectedVersion != null && _selectedSnapshot != null;
         }
 
         private void BtnRestoreSnapshot_Click(object? sender, EventArgs e)
@@ -859,6 +876,10 @@ namespace TimeVault.App
                             _schedulerService.AddFolder(folder, folder.Job);
                         }
                     }
+                    if (config?.Snapshots != null)
+                    {
+                        _snapshots.AddRange(config.Snapshots);
+                    }
                 }
             }
             catch { /* Ignore config errors */ }
@@ -870,7 +891,8 @@ namespace TimeVault.App
             {
                 var config = new Config
                 {
-                    Folders = _schedulerService.GetWatchedFolders()
+                    Folders = _schedulerService.GetWatchedFolders(),
+                    Snapshots = _snapshots
                 };
                 var json = System.Text.Json.JsonSerializer.Serialize(config, new System.Text.Json.JsonSerializerOptions
                 {
@@ -897,6 +919,7 @@ namespace TimeVault.App
         private class Config
         {
             public List<WatchedFolder> Folders { get; set; } = new();
+            public List<Snapshot> Snapshots { get; set; } = new();
         }
     }
 }

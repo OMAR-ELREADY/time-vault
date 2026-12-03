@@ -16,9 +16,11 @@ namespace TimeVault.App
         private readonly CheckBox _chkEnabled = new();
         private readonly Button _btnOk = new();
         private readonly Button _btnCancel = new();
+        private readonly List<WatchedFolder> _folders;
 
         public JobDialog(List<WatchedFolder> folders, BackupJob? existingJob = null)
         {
+            _folders = folders;
             Text = existingJob == null ? "Add Backup Job" : "Edit Backup Job";
             Size = new Size(400, 300);
             StartPosition = FormStartPosition.CenterParent;
@@ -84,7 +86,8 @@ namespace TimeVault.App
             if (existingJob != null)
             {
                 Job = existingJob;
-                _cmbFolder.SelectedItem = folders.FirstOrDefault(f => f.Id == existingJob.WatchedFolderId)?.Path ?? folders[0].Path;
+                var folder = folders.FirstOrDefault(f => f.Id == existingJob.WatchedFolderId);
+                _cmbFolder.SelectedItem = folder?.Path ?? folders[0].Path;
                 _cmbSchedule.SelectedItem = existingJob.Schedule ?? "daily";
                 _dtpTime.Value = existingJob.NextRunAt;
                 _chkEnabled.Checked = existingJob.IsEnabled;
@@ -102,25 +105,22 @@ namespace TimeVault.App
 
         private void BtnOk_Click(object? sender, EventArgs e)
         {
-            if (_cmbFolder.SelectedItem == null)
+            if (_cmbFolder.SelectedIndex < 0)
             {
                 MessageBox.Show("Select a folder.", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 DialogResult = DialogResult.None;
                 return;
             }
 
-            var selectedFolder = _cmbFolder.SelectedItem.ToString();
-            var folderId = _cmbFolder.Items.IndexOf(_cmbFolder.SelectedItem);
+            var selectedFolder = _folders[_cmbFolder.SelectedIndex];
 
             if (Job == null)
                 Job = new BackupJob { Id = Guid.NewGuid().ToString("N") };
 
-            Job.WatchedFolderId = _cmbFolder.SelectedIndex >= 0 ?
-                (string.IsNullOrEmpty(((System.Windows.Forms.ComboBox)_cmbFolder).Items[_cmbFolder.SelectedIndex]?.ToString()) ? "" : "") : ""; // Simplified - in real app, map index to folder ID
-
+            Job.WatchedFolderId = selectedFolder.Id;
             Job.Schedule = _cmbSchedule.SelectedItem?.ToString() ?? "daily";
             var time = _dtpTime.Value;
-            Job.NextRunAt = DateTime.Today.Add(time.TimeOfDay);
+            Job.NextRunAt = DateTime.Today.Add(_dtpTime.Value.TimeOfDay);
             if (Job.NextRunAt <= DateTime.Now)
                 Job.NextRunAt = Job.NextRunAt.AddDays(1);
             Job.IsEnabled = _chkEnabled.Checked;
