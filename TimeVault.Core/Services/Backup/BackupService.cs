@@ -135,7 +135,7 @@ namespace TimeVault.Core.Services.Backup
         }
 
         // Checks whether a file matches folder.FileFilters (e.g. ".txt,.cs"); empty = all files.
-        private bool MatchesFilter(string filePath, string? fileFilters)
+        public bool MatchesFilter(string filePath, string? fileFilters)
         {
             if (string.IsNullOrWhiteSpace(fileFilters))
                 return true;

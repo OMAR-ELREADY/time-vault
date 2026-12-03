@@ -17,4 +17,7 @@ public class WatchedFolder
 
     // When this folder was added to TimeVault.
     public DateTime AddedAt { get; set; }
+
+    // Associated backup job (for config persistence).
+    public BackupJob? Job { get; set; }
 }
