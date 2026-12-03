@@ -8,7 +8,6 @@ using System.Windows.Forms;
 using TimeVault.Core.DataStructures;
 using TimeVault.Core.Models;
 using TimeVault.Core.Services.Backup;
-using TimeVault.Core.Services.Compare;
 using TimeVault.Core.Services.Hashing;
 using TimeVault.Core.Services.Scheduler;
 using TimeVault.Core.Services.VersionControl;
@@ -22,7 +21,6 @@ namespace TimeVault.App
         private readonly HashService _hashService = new();
         private readonly VersionService _versionService;
         private readonly BackupService _backupService;
-        private readonly CompareService _compareService;
         private readonly LinkedQueue _eventQueue = new();
         private readonly WatcherService _watcherService;
         private readonly SchedulerService _schedulerService;
@@ -47,10 +45,8 @@ namespace TimeVault.App
         private Button _btnDeleteJob = null!;
         private Button _btnToggleJob = null!;
         private Button _btnRestoreVersion = null!;
-        private Button _btnCompareVersion = null!;
         private Button _btnOpenVersionFolder = null!;
         private Button _btnRestoreSnapshot = null!;
-        private Button _btnCompareSnapshot = null!;
         private Label _lblStatus = null!;
         private System.Windows.Forms.Timer _changeTimer = null!;
         private System.Windows.Forms.Timer _statusTimer = null!;
@@ -78,7 +74,6 @@ namespace TimeVault.App
             // Initialize services
             _versionService = new VersionService(_hashService, _storageRoot);
             _backupService = new BackupService(_versionService);
-            _compareService = new CompareService(_versionService, _hashService);
             _watcherService = new WatcherService(_eventQueue);
             _schedulerService = new SchedulerService(_backupService, _watcherService);
 
@@ -262,11 +257,9 @@ namespace TimeVault.App
             var btnPanel = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, Padding = new Padding(5) };
             _btnRestoreVersion = new Button { Text = "Restore", AutoSize = true, Margin = new Padding(5), Enabled = false };
             _btnRestoreVersion.Click += BtnRestoreVersion_Click;
-            _btnCompareVersion = new Button { Text = "Compare", AutoSize = true, Margin = new Padding(5), Enabled = false };
-            _btnCompareVersion.Click += BtnCompareVersion_Click;
             _btnOpenVersionFolder = new Button { Text = "Open Folder", AutoSize = true, Margin = new Padding(5), Enabled = false };
             _btnOpenVersionFolder.Click += BtnOpenVersionFolder_Click;
-            btnPanel.Controls.AddRange(new Control[] { _btnRestoreVersion, _btnCompareVersion, _btnOpenVersionFolder });
+            btnPanel.Controls.AddRange(new Control[] { _btnRestoreVersion, _btnOpenVersionFolder });
             layout.Controls.Add(btnPanel, 0, 1);
         }
 
@@ -295,9 +288,7 @@ namespace TimeVault.App
             var btnPanel = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, Padding = new Padding(5) };
             _btnRestoreSnapshot = new Button { Text = "Restore Snapshot", AutoSize = true, Margin = new Padding(5), Enabled = false };
             _btnRestoreSnapshot.Click += BtnRestoreSnapshot_Click;
-            _btnCompareSnapshot = new Button { Text = "Compare", AutoSize = true, Margin = new Padding(5), Enabled = false };
-            _btnCompareSnapshot.Click += BtnCompareSnapshot_Click;
-            btnPanel.Controls.AddRange(new Control[] { _btnRestoreSnapshot, _btnCompareSnapshot });
+            btnPanel.Controls.Add(_btnRestoreSnapshot);
             layout.Controls.Add(btnPanel, 0, 1);
         }
 
@@ -647,7 +638,6 @@ namespace TimeVault.App
                 : null;
 
             _btnRestoreVersion.Enabled = _selectedVersion != null;
-            _btnCompareVersion.Enabled = _selectedVersion != null && _selectedSnapshot != null;
             _btnOpenVersionFolder.Enabled = _selectedVersion != null;
         }
 
@@ -669,15 +659,6 @@ namespace TimeVault.App
                     success ? "Success" : "Error", MessageBoxButtons.OK,
                     success ? MessageBoxIcon.Information : MessageBoxIcon.Error);
             }
-        }
-
-        private void BtnCompareVersion_Click(object? sender, EventArgs e)
-        {
-            if (_selectedVersion == null || _selectedSnapshot == null) return;
-
-            var diff = _compareService.CompareFileWithSnapshot(_selectedVersion.FilePath!, _selectedSnapshot);
-            MessageBox.Show($"File: {_selectedVersion.FilePath}\nChange: {diff.ChangeType}\nHash: {diff.NewHash}",
-                "Comparison Result", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
         private void BtnOpenVersionFolder_Click(object? sender, EventArgs e)
@@ -757,8 +738,6 @@ namespace TimeVault.App
                 : null;
 
             _btnRestoreSnapshot.Enabled = _selectedSnapshot != null;
-            _btnCompareSnapshot.Enabled = _selectedSnapshot != null;
-            _btnCompareVersion.Enabled = _selectedVersion != null && _selectedSnapshot != null;
         }
 
         private void BtnRestoreSnapshot_Click(object? sender, EventArgs e)
@@ -840,17 +819,6 @@ namespace TimeVault.App
 
             MessageBox.Show($"Restored: {restored} | Failed: {failed} | Deleted: {deleted}", "Restore Complete",
                 MessageBoxButtons.OK, failed == 0 ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
-        }
-
-        private void BtnCompareSnapshot_Click(object? sender, EventArgs e)
-        {
-            if (_selectedSnapshot == null) return;
-
-            if (_selectedFolder == null) return;
-
-            var diff = _compareService.CompareSnapshots(_selectedSnapshot, _selectedSnapshot);
-            MessageBox.Show($"Snapshot: {_selectedSnapshot.Name}\nFiles: {diff.UnchangedFiles.Count} unchanged",
-                "Comparison", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
         // ==========================================
