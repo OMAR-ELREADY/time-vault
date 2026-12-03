@@ -467,8 +467,22 @@ namespace TimeVault.App
             };
 
             var success = _backupService.ExecuteJob(job, _selectedFolder);
-            MessageBox.Show(success ? "Backup completed successfully!" : $"Backup failed: {job.LastError}",
-                success ? "Success" : "Error", MessageBoxButtons.OK, success ? MessageBoxIcon.Information : MessageBoxIcon.Error);
+
+            if (success)
+            {
+                var storagePath = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "TimeVault", "Storage");
+                MessageBox.Show(
+                    $"Backup completed successfully!\n\n" +
+                    $"Files saved to content-addressable storage:\n{storagePath}\n\n" +
+                    $"Snapshot created in Snapshots tab.",
+                    "Success", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            else
+            {
+                MessageBox.Show($"Backup failed: {job.LastError}", "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
 
             RefreshSnapshots();
             RefreshVersions();
@@ -757,27 +771,75 @@ namespace TimeVault.App
                 UseDescriptionForTitle = true
             };
 
-            if (dialog.ShowDialog() == DialogResult.OK)
-            {
-                var entries = _selectedSnapshot.FileVersions?.Split(';', StringSplitOptions.RemoveEmptyEntries) ?? Array.Empty<string>();
-                int restored = 0, failed = 0;
+            if (dialog.ShowDialog() != DialogResult.OK) return;
 
-                foreach (var entry in entries)
+            // Ask restore mode
+            var result = MessageBox.Show(
+                "Choose restore mode:\n\n" +
+                "• Yes = Full Restore (match snapshot exactly - DELETE extra files in destination)\n" +
+                "• No = Partial Restore (restore missing/modified files, keep extra files)\n" +
+                "• Cancel = Abort",
+                "Restore Mode", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
+
+            if (result == DialogResult.Cancel) return;
+            bool fullRestore = (result == DialogResult.Yes);
+
+            var entries = _selectedSnapshot.FileVersions?.Split(';', StringSplitOptions.RemoveEmptyEntries) ?? Array.Empty<string>();
+            var snapshotFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            int restored = 0, failed = 0, deleted = 0;
+
+            // Build set of files in snapshot
+            foreach (var entry in _selectedSnapshot.FileVersions?.Split(';', StringSplitOptions.RemoveEmptyEntries) ?? Array.Empty<string>())
+            {
+                var parts = entry.Split('=', 2);
+                if (parts.Length == 2)
+                    snapshotFiles.Add(parts[0].Replace('/', '\\'));
+            }
+
+            // Restore files from snapshot
+            foreach (var entry in entries)
+            {
+                var parts = entry.Split('=', 2);
+                if (parts.Length == 2)
                 {
-                    var parts = entry.Split('=', 2);
-                    if (parts.Length == 2)
+                    var destPath = Path.Combine(dialog.SelectedPath, parts[0]);
+                    if (_backupService.RestoreFile(_selectedSnapshot, parts[0], destPath))
+                        restored++;
+                    else
+                        failed++;
+                }
+            }
+
+            // Full restore: delete files in destination that aren't in snapshot
+            if (fullRestore && Directory.Exists(dialog.SelectedPath))
+            {
+                var destFiles = Directory.GetFiles(dialog.SelectedPath, "*.*", SearchOption.AllDirectories);
+                foreach (var destFile in destFiles)
+                {
+                    var relativePath = Path.GetRelativePath(dialog.SelectedPath, destFile).Replace('/', '\\');
+                    if (!snapshotFiles.Contains(relativePath))
                     {
-                        var destPath = Path.Combine(dialog.SelectedPath, parts[0]);
-                        if (_backupService.RestoreFile(_selectedSnapshot, parts[0], destPath))
-                            restored++;
-                        else
-                            failed++;
+                        try
+                        {
+                            File.Delete(destFile);
+                            deleted++;
+                        }
+                        catch { }
                     }
                 }
 
-                MessageBox.Show($"Restored {restored} files, {failed} failed.", "Restore Complete",
-                    MessageBoxButtons.OK, failed == 0 ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
+                // Remove empty directories
+                var dirs = Directory.GetDirectories(dialog.SelectedPath, "*", SearchOption.AllDirectories)
+                    .OrderByDescending(d => d.Length);
+                foreach (var dir in dirs)
+                {
+                    try { if (!Directory.EnumerateFileSystemEntries(dir).Any()) Directory.Delete(dir); }
+                    catch { }
+                }
             }
+
+            MessageBox.Show($"Restored: {restored} | Failed: {failed} | Deleted: {deleted}", "Restore Complete",
+                MessageBoxButtons.OK, failed == 0 ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
         }
 
         private void BtnCompareSnapshot_Click(object? sender, EventArgs e)
@@ -873,6 +935,11 @@ namespace TimeVault.App
                     {
                         foreach (var folder in config.Folders)
                         {
+                            // Ensure job has correct folder reference
+                            if (folder.Job != null)
+                            {
+                                folder.Job.WatchedFolderId = folder.Id;
+                            }
                             _schedulerService.AddFolder(folder, folder.Job);
                         }
                     }
@@ -882,7 +949,10 @@ namespace TimeVault.App
                     }
                 }
             }
-            catch { /* Ignore config errors */ }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"LoadConfig error: {ex.Message}");
+            }
         }
 
         private void SaveConfig()
@@ -900,7 +970,10 @@ namespace TimeVault.App
                 });
                 File.WriteAllText(_configPath, json);
             }
-            catch { /* Ignore save errors */ }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"SaveConfig error: {ex.Message}");
+            }
         }
 
         private static string FormatFileSize(long bytes)
